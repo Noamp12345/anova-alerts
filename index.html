@@ -57,6 +57,7 @@ a{color:var(--acc)}
     <label for="token">טוקן אישי (מתחיל ב-anova-)</label>
     <input id="token" type="password" autocomplete="off" placeholder="anova-...">
     <p class="note">הטוקן נשמר רק בדפדפן הזה. יוצרים אותו באפליקציית Anova Oven: More ← Developer ← Personal Access Tokens.</p>
+    <p id="err" class="note" style="color:var(--bad);display:none"></p>
     <div class="row"><button id="connect" class="grow">התחבר</button><button id="forget" class="sec">מחק טוקן</button></div>
   </section>
 
@@ -159,17 +160,33 @@ const STALE_MS = 5*60*1000;
 
 function setConn(on,txt){ $("dot").className="dot "+(on?"on":"off"); $("conn").textContent=txt; $("start").disabled=$("stop").disabled=!(on&&cur); }
 
-function connect(){
+let openedAt=0, fastFails=0;
+function showErr(t){ const e=$("err"); e.textContent=t; e.style.display=t?"block":"none"; }
+function connect(manual){
   const token=$("token").value.trim();
   if(!token.startsWith("anova-")){ toast("הטוקן צריך להתחיל ב-anova-"); return; }
   store.set("anova_token",token);
-  wantConn=true; clearTimeout(retryT);
+  if(manual===true){ fastFails=0; backoff=3; }
+  wantConn=true; clearTimeout(retryT); showErr("");
   if(ws){ try{ws.onclose=null;ws.close();}catch(e){} }
   setConn(false,"מתחבר...");
+  openedAt=0;
   ws=new WebSocket("wss://devices.anovaculinary.io?token="+encodeURIComponent(token)+"&supportedAccessories=APC");
-  ws.onopen=()=>{ backoff=3; setConn(true,"מחובר לענן של Anova"); $("setup").style.display="none"; };
-  ws.onmessage=e=>onMsg(e.data);
-  ws.onclose=()=>{ setConn(false,"החיבור נותק, מנסה שוב..."); if(wantConn){ retryT=setTimeout(connect,backoff*1000); backoff=Math.min(backoff*2,60); } };
+  ws.onopen=()=>{ openedAt=Date.now(); setConn(true,"מחובר לענן של Anova"); };
+  ws.onmessage=e=>{ backoff=3; fastFails=0; $("setup").style.display="none"; onMsg(e.data); };
+  ws.onclose=e=>{
+    const lived=openedAt?Date.now()-openedAt:0;
+    const code="קוד "+e.code+(e.reason?" · "+e.reason:"");
+    if(lived<8000) fastFails++;
+    setConn(false,"החיבור נותק");
+    if(fastFails>=4){
+      wantConn=false; $("setup").style.display="block";
+      showErr("השרת של Anova סוגר את החיבור שוב ושוב ("+code+"; "+(openedAt?"נפתח ונסגר מיד":"לא נפתח בכלל")+"). הפסקתי לנסות. אם הקוד הוא 1006, ייתכן שהשרת לא מאפשר חיבור מדפדפן. צלם את ההודעה הזו ושלח לי.");
+      return;
+    }
+    showErr("מנסה שוב בעוד "+backoff+" שניות ("+code+")");
+    if(wantConn){ retryT=setTimeout(connect,backoff*1000); backoff=Math.min(backoff*2,60); }
+  };
   ws.onerror=()=>{};
 }
 
@@ -225,7 +242,7 @@ function send(command,extra){
   return true;
 }
 
-$("connect").onclick=connect;
+$("connect").onclick=()=>connect(true);
 $("forget").onclick=()=>{ store.del("anova_token"); $("token").value=""; wantConn=false; if(ws) ws.close(); toast("הטוקן נמחק"); };
 $("start").onclick=async()=>{
   const t=parseFloat($("temp").value), m=parseInt($("mins").value,10);
@@ -289,7 +306,7 @@ renderCats(); renderList();
 
 // ---------- boot ----------
 const saved=store.get("anova_token");
-if(saved){ $("token").value=saved; connect(); }
+if(saved){ $("token").value=saved; connect(true); }
 </script>
 </body>
 </html>
