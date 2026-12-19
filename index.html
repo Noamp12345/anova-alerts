@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>שליטה ב-Anova</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e5e1d8;--acc:#e8590c;--acc2:#fff3e8;--ok:#2f9e44;--bad:#d6336c;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#14171f;--card:#1e2330;--ink:#eef0f5;--mute:#98a1b3;--line:#2c3345;--acc:#ff8a4c;--acc2:#2d2118;--ok:#51cf66;--bad:#ff6b9a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:14px 14px 40px}
+h1{font-size:20px;margin:6px 2px 12px}
+h2{font-size:16px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:10px;align-items:center}
+.grow{flex:1;min-width:0}
+button,.btn{font:inherit;border:0;border-radius:12px;padding:12px 16px;min-height:48px;background:var(--acc);color:#fff;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.sec,.btn.sec{background:var(--acc2);color:var(--acc)}
+button.stop{background:var(--bad)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px 12px;width:100%;min-height:48px}
+label{display:block;font-size:13px;color:var(--mute);margin:0 2px 4px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute);display:inline-block;margin-inline-end:6px}
+.dot.on{background:var(--ok)}.dot.off{background:var(--bad)}
+.big{font-size:44px;font-weight:700;line-height:1;direction:ltr;display:inline-block}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+.grid div{background:var(--bg);border-radius:12px;padding:10px 4px}
+.grid small{display:block;color:var(--mute);font-size:12px}
+.grid b{font-size:20px;direction:ltr;display:inline-block}
+.banner{background:var(--bad);color:#fff;border-radius:14px;padding:12px 14px;margin-bottom:12px;font-weight:600;display:none}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px}
+.chip{flex:none;padding:8px 14px;min-height:40px;border-radius:99px;background:var(--bg);color:var(--ink);border:1px solid var(--line);font-weight:500}
+.chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.rec{border-top:1px solid var(--line);padding:10px 0}
+.rec:first-child{border-top:0}
+.rec .name{font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.opt{background:var(--acc2);color:var(--acc);padding:8px 12px;min-height:40px;font-weight:600}
+.note{font-size:13px;color:var(--mute)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal.show{display:flex}
+.modal .card{max-width:380px;width:100%}
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;display:none;z-index:11}
+pre{direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:220px;overflow:auto;background:var(--bg);padding:8px;border-radius:10px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <h1>🍳 שליטה ב-Anova</h1>
+  <div id="banner" class="banner" role="alert"></div>
+
+  <section id="setup" class="card">
+    <h2>חיבור</h2>
+    <label for="token">טוקן אישי (מתחיל ב-anova-)</label>
+    <input id="token" type="password" autocomplete="off" placeholder="anova-...">
+    <p class="note">הטוקן נשמר רק בדפדפן הזה. יוצרים אותו באפליקציית Anova Oven: More ← Developer ← Personal Access Tokens.</p>
+    <div class="row"><button id="connect" class="grow">התחבר</button><button id="forget" class="sec">מחק טוקן</button></div>
+  </section>
+
+  <section id="status" class="card">
+    <div class="row"><div class="grow"><span id="dot" class="dot"></span><span id="conn">לא מחובר</span></div><div id="devname" class="note"></div></div>
+    <div style="margin:12px 0 6px"><span class="big" id="water">--.-°</span> <span id="state" class="note" style="font-size:16px"></span></div>
+    <div class="grid">
+      <div><small>יעד</small><b id="target">--</b></div>
+      <div><small>זמן שנותר</small><b id="remain">--</b></div>
+      <div><small>עדכון אחרון</small><b id="seen">--</b></div>
+    </div>
+    <details style="margin-top:10px"><summary class="note">פרטים טכניים</summary><pre id="raw">אין נתונים עדיין</pre></details>
+  </section>
+
+  <section class="card">
+    <h2>הפעלה</h2>
+    <div class="two">
+      <div><label for="temp">טמפרטורה (°C)</label><input id="temp" type="number" inputmode="decimal" min="20" max="99" step="0.5" value="55"></div>
+      <div><label for="mins">זמן (דקות)</label><input id="mins" type="number" inputmode="numeric" min="1" max="5999" step="5" value="90"></div>
+    </div>
+    <div id="label" class="note" style="margin:8px 2px"></div>
+    <div class="two"><button id="start" disabled>▶ התחל בישול</button><button id="stop" class="stop" disabled>■ עצור</button></div>
+  </section>
+
+  <section class="card">
+    <h2>מתכונים</h2>
+    <input id="q" type="search" placeholder="חיפוש: סטייק, סלמון, ביצים...">
+    <div id="cats" class="chips" style="margin-top:10px"></div>
+    <div id="list"></div>
+    <a id="web" class="btn sec" style="width:100%;margin-top:10px" target="_blank" rel="noopener">🔎 חפש מתכונים באינטרנט</a>
+    <p class="note" style="margin-bottom:0">הערכים כלליים, למנה בעובי כ-2.5 ס"מ. בעופות, חזיר ובשר טחון חשוב לעמוד בזמן המינימלי. כדאי לבדוק מול המתכון המלא.</p>
+  </section>
+</main>
+
+<div id="modal" class="modal"><div class="card">
+  <h2 id="mt"></h2><p id="mb"></p>
+  <div class="two"><button id="mok">כן, התחל</button><button id="mno" class="sec">ביטול</button></div>
+</div></div>
+<div id="toast" class="toast"></div>
+
+<script>
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ""; } catch(e){ return ""; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} }
+};
+const norm = k => String(k).replace(/[-_]/g,"").toLowerCase();
+function findFirst(obj, keys){
+  const want = new Set(keys.map(norm)), q=[obj];
+  while(q.length){
+    const o=q.shift();
+    if(o && typeof o==="object"){
+      if(!Array.isArray(o)) for(const [k,v] of Object.entries(o)) if(want.has(norm(k)) && (v===null || typeof v!=="object")) return v;
+      for(const v of Object.values(o)) if(v && typeof v==="object") q.push(v);
+    }
+  }
+  return null;
+}
+function findNode(obj,key){
+  const q=[obj];
+  while(q.length){
+    const o=q.shift();
+    if(o && typeof o==="object"){
+      if(!Array.isArray(o)) for(const [k,v] of Object.entries(o)) if(norm(k)===norm(key) && v && typeof v==="object") return v;
+      for(const v of Object.values(o)) if(v && typeof v==="object") q.push(v);
+    }
+  }
+  return null;
+}
+const num = x => (x===null||x===""||isNaN(Number(x))) ? null : Number(x);
+function readStatus(p){
+  const parts=[];
+  for(const k of ["mode","state","jobStatus","status"]){ const v=findFirst(p,[k]); if(v!==null) parts.push(k+"="+v); }
+  return parts.join(" ");
+}
+function friendly(s){
+  const l=s.toLowerCase();
+  if(!s) return "";
+  if(l.includes("preheat")) return "מתחמם";
+  if(l.includes("maintain")) return "שומר חום";
+  if(l.includes("idle")||l.includes("stop")) return "ממתין (לא מבשל)";
+  if(l.includes("cook")) return "מבשל";
+  return s;
+}
+function toast(t){ const e=$("toast"); e.textContent=t; e.style.display="block"; clearTimeout(toast.t); toast.t=setTimeout(()=>e.style.display="none",2500); }
+function banner(t){ const b=$("banner"); b.textContent=t; b.style.display="block"; try{navigator.vibrate&&navigator.vibrate([300,150,300]);}catch(e){} }
+function ask(title,body){
+  return new Promise(res=>{
+    $("mt").textContent=title; $("mb").textContent=body; $("modal").classList.add("show");
+    const done=v=>{ $("modal").classList.remove("show"); $("mok").onclick=$("mno").onclick=null; res(v); };
+    $("mok").onclick=()=>done(true); $("mno").onclick=()=>done(false);
+  });
+}
+
+// ---------- connection ----------
+let ws=null, devs={}, cur=null, lastStatus=null, lastSeen=0, backoff=3, wantConn=false, retryT=null;
+const STALE_MS = 5*60*1000;
+
+function setConn(on,txt){ $("dot").className="dot "+(on?"on":"off"); $("conn").textContent=txt; $("start").disabled=$("stop").disabled=!(on&&cur); }
+
+function connect(){
+  const token=$("token").value.trim();
+  if(!token.startsWith("anova-")){ toast("הטוקן צריך להתחיל ב-anova-"); return; }
+  store.set("anova_token",token);
+  wantConn=true; clearTimeout(retryT);
+  if(ws){ try{ws.onclose=null;ws.close();}catch(e){} }
+  setConn(false,"מתחבר...");
+  ws=new WebSocket("wss://devices.anovaculinary.io?token="+encodeURIComponent(token)+"&supportedAccessories=APC");
+  ws.onopen=()=>{ backoff=3; setConn(true,"מחובר לענן של Anova"); $("setup").style.display="none"; };
+  ws.onmessage=e=>onMsg(e.data);
+  ws.onclose=()=>{ setConn(false,"החיבור נותק, מנסה שוב..."); if(wantConn){ retryT=setTimeout(connect,backoff*1000); backoff=Math.min(backoff*2,60); } };
+  ws.onerror=()=>{};
+}
+
+function onMsg(raw){
+  let m; try{ m=JSON.parse(raw); }catch(e){ return; }
+  $("raw").textContent=JSON.stringify(m,null,1).slice(0,3000);
+  const cmd=String(m.command||"").toUpperCase(), p=m.payload;
+  if(cmd.includes("WIFI_LIST") && Array.isArray(p)){
+    p.forEach(d=>{ if(d.cookerId) devs[d.cookerId]={id:d.cookerId,name:d.name||"Anova",type:d.type}; });
+    if(!cur) cur=Object.keys(devs)[0]||null;
+    if(cur) $("devname").textContent=devs[cur].name;
+    setConn(ws&&ws.readyState===1,"מחובר לענן של Anova");
+    return;
+  }
+  if(!cmd.includes("STATE") || !p) return;
+  const id=findFirst(p,["cookerId","id"])||cur||"anova";
+  if(!devs[id]) devs[id]={id,name:"Anova",type:findFirst(p,["type"])||undefined};
+  if(!cur){ cur=id; $("devname").textContent=devs[id].name; setConn(true,"מחובר לענן של Anova"); }
+  if(id!==cur) return;
+  const now=Date.now();
+  if(lastSeen && now-lastSeen>STALE_MS) toast("המכשיר חזר לדווח");
+  lastSeen=now;
+
+  const st=readStatus(p);
+  $("state").textContent=friendly(st);
+  if(lastStatus!==null && st && st!==lastStatus) banner("⚠️ מצב המכשיר השתנה: "+friendly(lastStatus)+" ← "+friendly(st));
+  if(st) lastStatus=st;
+
+  let water=num(findFirst(p,["waterTemperature","currentTemperature"]));
+  if(water===null){ const n=findNode(p,"waterTemperatureSensor"); if(n) water=num(findFirst(n,["celsius"])); }
+  const target=num(findFirst(p,["targetTemperature","setpoint"]));
+  const rem=num(findFirst(p,["timerRemaining","remainingTime","timeRemaining","remaining"]));
+  $("water").textContent=water===null?"--.-°":water.toFixed(1)+"°";
+  $("target").textContent=target===null?"--":target.toFixed(1)+"°";
+  $("remain").textContent=rem===null?"--":fmtSecs(rem);
+}
+function fmtSecs(s){ s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600),m=Math.floor(s%3600/60); return h?h+":"+String(m).padStart(2,"0"):m+" ד'"; }
+
+setInterval(()=>{
+  if(!lastSeen) return;
+  const age=Date.now()-lastSeen;
+  $("seen").textContent=age<60000?"עכשיו":Math.floor(age/60000)+" ד' מקודם";
+  if(age>STALE_MS && !$("banner").dataset.stale){ $("banner").dataset.stale="1"; banner("🚨 המכשיר הפסיק לדווח כבר "+Math.floor(age/60000)+" דקות. ייתכן שאין חשמל או Wi-Fi."); }
+  if(age<=STALE_MS) delete $("banner").dataset.stale;
+},5000);
+$("banner").onclick=()=>{ $("banner").style.display="none"; };
+
+function send(command,extra){
+  const d=cur&&devs[cur];
+  if(!d||!ws||ws.readyState!==1){ toast("אין חיבור למכשיר"); return false; }
+  const payload=Object.assign({cookerId:d.id},d.type?{type:d.type}:{},extra||{});
+  ws.send(JSON.stringify({command,requestId:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),payload}));
+  return true;
+}
+
+$("connect").onclick=connect;
+$("forget").onclick=()=>{ store.del("anova_token"); $("token").value=""; wantConn=false; if(ws) ws.close(); toast("הטוקן נמחק"); };
+$("start").onclick=async()=>{
+  const t=parseFloat($("temp").value), m=parseInt($("mins").value,10);
+  if(!(t>=20&&t<=99)){ toast("טמפרטורה בין 20 ל-99"); return; }
+  if(!(m>=1)){ toast("הזן זמן בדקות"); return; }
+  const ok=await ask("להתחיל בישול?",`${t}° למשך ${m} דקות. ודא שהשקית כבר במים ושיש מספיק מים במיכל.`);
+  if(ok && send("CMD_APC_START",{targetTemperature:t,unit:"C",timer:m*60})) toast("פקודת התחלה נשלחה");
+};
+$("stop").onclick=async()=>{ if(await ask("לעצור את הבישול?","המכשיר יפסיק לחמם.") && send("CMD_APC_STOP")) toast("פקודת עצירה נשלחה"); };
+
+// ---------- recipes ----------
+// opts: [label, °C, minutes]
+const R=[
+ {c:"בקר",n:"סטייק (ריב-איי, סינטה)",o:[["אדום 52°",52,90],["מדיום-רייר 54.5°",54.5,90],["מדיום 60°",60,90],["מדיום-וול 66°",66,90]]},
+ {c:"בקר",n:"פילה בקר",o:[["מדיום-רייר 54.5°",54.5,75],["מדיום 60°",60,75]]},
+ {c:"בקר",n:"צלעות בקר (short ribs)",o:[["רך 57° ל-48 שעות",57,2880]]},
+ {c:"בקר",n:"המבורגר (בשר טחון)",o:[["מדיום 60° (אורך זמן)",60,90],["מבושל 68°",68,60]]},
+ {c:"עוף",n:"חזה עוף",o:[["עסיסי 60°",60,120],["קלאסי 65°",65,90]]},
+ {c:"עוף",n:"ירכי עוף",o:[["74° ל-2 שעות",74,120]]},
+ {c:"עוף",n:"חזה ברווז",o:[["מדיום-רייר 57°",57,120]]},
+ {c:"חזיר ושה",n:"שניצל/צלעות חזיר",o:[["עסיסי 60°",60,120],["65°",65,90]]},
+ {c:"חזיר ושה",n:"טנדרלוין חזיר",o:[["60°",60,120]]},
+ {c:"חזיר ושה",n:"כתף חזיר (נימוח)",o:[["74° ל-24 שעות",74,1440]]},
+ {c:"חזיר ושה",n:"קארה טלה",o:[["מדיום-רייר 57°",57,120]]},
+ {c:"דגים",n:"סלמון",o:[["רך 50°",50,45],["מבושל 52°",52,45]]},
+ {c:"דגים",n:"שרימפס",o:[["57° ל-30 דק'",57,30]]},
+ {c:"דגים",n:"טונה/דג לבן",o:[["רך 48°",48,40]]},
+ {c:"ביצים",n:"ביצה 63° (קרמית)",o:[["63° לשעה",63,60]]},
+ {c:"ביצים",n:"ביצה קלאסית",o:[["64.5° לשעה",64.5,60]]},
+ {c:"ירקות",n:"גזר",o:[["85° לשעה",85,60]]},
+ {c:"ירקות",n:"תפוחי אדמה",o:[["90° ל-90 דק'",90,90]]},
+ {c:"ירקות",n:"אספרגוס/ברוקולי",o:[["85° ל-15 דק'",85,15]]},
+ {c:"קינוחים",n:"פנה קוטה / קרם ברולה",o:[["82° ל-90 דק'",82,90]]},
+];
+const cats=["הכל",...new Set(R.map(r=>r.c))];
+let cat="הכל";
+function renderCats(){
+  $("cats").innerHTML="";
+  cats.forEach(c=>{ const b=document.createElement("button"); b.className="chip"+(c===cat?" on":""); b.textContent=c; b.onclick=()=>{cat=c;renderCats();renderList();}; $("cats").append(b); });
+}
+function renderList(){
+  const q=$("q").value.trim();
+  const items=R.filter(r=>(cat==="הכל"||r.c===cat)&&(!q||r.n.includes(q)||r.c.includes(q)));
+  $("list").innerHTML="";
+  items.forEach(r=>{
+    const d=document.createElement("div"); d.className="rec";
+    d.innerHTML='<div class="name"></div><div class="opts"></div>'; d.firstChild.textContent=r.n;
+    r.o.forEach(([l,t,m])=>{ const b=document.createElement("button"); b.className="opt"; b.textContent=l.replace(/(\d+(?:\.\d+)?)°/g,"\u2066$1°\u2069")+" · "+fmtMins(m); b.onclick=()=>pick(r.n,l,t,m); d.lastChild.append(b); });
+    $("list").append(d);
+  });
+  if(!items.length) $("list").innerHTML='<p class="note">לא נמצא מתכון מובנה. אפשר לחפש באינטרנט למטה.</p>';
+  $("web").href="https://www.google.com/search?q="+encodeURIComponent("sous vide "+(q||"recipe")+" time temperature");
+}
+function fmtMins(m){ return m>=120? (m/60)+" שע'" : m+" דק'"; }
+function pick(n,l,t,m){
+  $("temp").value=t; $("mins").value=m; $("label").textContent="נבחר: "+n+" · "+l;
+  $("temp").scrollIntoView({behavior:"smooth",block:"center"}); toast("הוזן בטופס ההפעלה");
+}
+$("q").oninput=renderList;
+renderCats(); renderList();
+
+// ---------- boot ----------
+const saved=store.get("anova_token");
+if(saved){ $("token").value=saved; connect(); }
+</script>
+</body>
+</html>
