@@ -74,7 +74,7 @@ def read_status(payload):
     parts = []
     for key in ("mode", "state", "jobStatus", "status"):
         v = find_first(payload, [key])
-        if v is not None:
+        if v not in (None, ""):
             parts.append(f"{key}={v}")
     return " ".join(parts) or None
 
@@ -86,6 +86,22 @@ def read_temps(payload):
         water = to_float(find_first(node, ["celsius"])) if node else None
     target = to_float(find_first(payload, ["targetTemperature", "setpoint"]))
     return water, target
+
+
+def flatten(o, prefix="", out=None):
+    """Key paths with values, ids/names redacted: for diagnosing the message format."""
+    out = [] if out is None else out
+    if isinstance(o, dict):
+        for k, v in o.items():
+            flatten(v, f"{prefix}.{k}" if prefix else str(k), out)
+    elif isinstance(o, list):
+        for i, v in enumerate(o[:5]):
+            flatten(v, f"{prefix}[{i}]", out)
+    else:
+        key = prefix.rsplit(".", 1)[-1].lower()
+        hide = key.endswith("id") or any(w in key for w in ("name", "token", "serial", "mac", "ssid", "secret", "email", "user"))
+        out.append(f"{prefix}={'<x>' if hide else str(o)[:40]}")
+    return out
 
 
 class Tracker:
@@ -101,6 +117,9 @@ class Tracker:
             except (OSError, ValueError):
                 self.devs = {}
         self.meta = self.devs.pop("_meta", {}) if isinstance(self.devs, dict) else {}
+        self.devs = {c: d for c, d in self.devs.items()
+                     if d.get("status") or d.get("water") is not None or not d.get("last_seen")}
+        self.shapes = {}
 
     def save(self):
         if self.state_file:
@@ -128,8 +147,7 @@ class Tracker:
             log("NTFY_TOPIC לא מוגדר - ההתראה לא נשלחה לטלפון")
             return
         body = json.dumps({"topic": topic, "title": title, "message": text,
-                           "priority": priority,
-                           "tags": ["warning"] if priority >= 4 else ["white_check_mark"]}).encode()
+                           "priority": priority}).encode()
         req = urllib.request.Request(NTFY_SERVER, data=body,
                                      headers={"Content-Type": "application/json"})
         try:
@@ -151,9 +169,16 @@ class Tracker:
                 if isinstance(d, dict) and d.get("cookerId"):
                     self.dev(d["cookerId"], d.get("name"))
             return
+        if payload is not None and cmd not in self.shapes:
+            self.shapes[cmd] = flatten(payload)
         if "STATE" not in cmd or payload is None:
             return
-        cid = find_first(payload, ["cookerId", "id"]) or "anova"
+        status = read_status(payload)
+        water, target = read_temps(payload)
+        if status is None and water is None:
+            return  # nothing we understand: do not count it as a device heartbeat
+        cid = find_first(payload, ["cookerId", "id"]) or (
+            next(iter(self.devs)) if len(self.devs) == 1 else "anova")
         d = self.dev(cid)
         now = time.time()
         d["last_seen"] = now
@@ -163,14 +188,12 @@ class Tracker:
             self.alert(f"back-{cid}", f"✅ {d['name']} חזר לדווח",
                        f"המכשיר מחובר שוב. מצב: {read_status(payload) or 'לא ידוע'}", priority=3)
 
-        status = read_status(payload)
         if status and status != d["status"]:
             if d["status"] is not None:
                 self.alert(f"chg-{cid}-{status}", f"⚠️ {d['name']}: המצב השתנה",
                            f"{d['status']}  ←  {status}")
             d["status"] = status
 
-        water, target = read_temps(payload)
         cooking = status is not None and "idle" not in status.lower()
         if cooking and water is not None and target is not None and water < target - self.args.drop:
             d["low_since"] = d["low_since"] or now
@@ -226,6 +249,21 @@ class Tracker:
             self.alert("diag", "⚠️ החיבור עובד אבל לא נראה מכשיר",
                        "וודא שהמכשיר דלוק, מחובר ל-Wi-Fi, ושהטוקן נוצר באותו חשבון Anova.")
 
+    def report_shape(self):
+        """One-time diagnostic: send the (redacted) message layout, once while idle and once while cooking."""
+        if not self.shapes:
+            return
+        idle = any("idle" in (d.get("status") or "").lower() for d in self.devs.values())
+        flag = "shape_idle" if idle else "shape_cook"
+        if self.meta.get(flag):
+            return
+        self.meta[flag] = True
+        lines = []
+        for cmd, fl in self.shapes.items():
+            lines.append(f"## {cmd}")
+            lines.extend(fl[:70])
+        self.alert("shape", "🔧 מבנה הודעות (לאבחון)", "\n".join(lines)[:3500], priority=2)
+
 
 def ws_url():
     token = os.environ.get("ANOVA_TOKEN")
@@ -278,6 +316,7 @@ async def once(tr):
         log("החיבור נכשל:", type(e).__name__, e)
     tr.evaluate()
     tr.report_setup(connected)
+    tr.report_shape()
     tr.save()
 
 
