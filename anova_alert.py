@@ -100,11 +100,12 @@ class Tracker:
                     self.devs = json.load(f)
             except (OSError, ValueError):
                 self.devs = {}
+        self.meta = self.devs.pop("_meta", {}) if isinstance(self.devs, dict) else {}
 
     def save(self):
         if self.state_file:
             with open(self.state_file, "w") as f:
-                json.dump(self.devs, f)
+                json.dump({**self.devs, "_meta": self.meta}, f)
 
     def dev(self, cid, name=None):
         d = self.devs.setdefault(cid, {"name": name or cid, "status": None,
@@ -197,6 +198,34 @@ class Tracker:
                            f"{d.get('water')}° לעומת יעד {d.get('target')}° "
                            f"כבר {int((now - low) / 60)} דקות")
 
+    def report_setup(self, connected):
+        """Once-mode health: confirm the setup on first success, flag repeated failures."""
+        m = self.meta
+        if not connected:
+            m["fails"] = m.get("fails", 0) + 1
+            if not m.get("announced") and m.get("diag") != "conn":
+                m["diag"] = "conn"
+                self.alert("diag", "❌ ההתקנה: החיבור ל-Anova נכשל",
+                           "בדוק שהטוקן ANOVA_TOKEN הועתק נכון (מתחיל ב-anova-).")
+            elif m.get("announced") and m["fails"] == 3:
+                self.alert("fails", "⚠️ אין חיבור ל-Anova",
+                           "3 בדיקות רצופות נכשלו. ייתכן שהטוקן בוטל.")
+            return
+        m["fails"] = 0
+        if m.get("announced"):
+            return
+        seen = {c: d for c, d in self.devs.items() if d.get("last_seen")}
+        if seen:
+            lines = [f"{d['name']}: {d.get('status') or 'מחובר'}" for d in seen.values()]
+            self.alert("ok", "✅ ההתקנה עובדת", "\n".join(lines) +
+                       "\nמעכשיו תקבל התראה על שינוי מצב או הפסקת דיווח.", priority=3)
+            m["announced"] = True
+            m.pop("diag", None)
+        elif m.get("diag") != "nodev":
+            m["diag"] = "nodev"
+            self.alert("diag", "⚠️ החיבור עובד אבל לא נראה מכשיר",
+                       "וודא שהמכשיר דלוק, מחובר ל-Wi-Fi, ושהטוקן נוצר באותו חשבון Anova.")
+
 
 def ws_url():
     token = os.environ.get("ANOVA_TOKEN")
@@ -234,8 +263,10 @@ async def watch(tr):
 
 
 async def once(tr):
+    connected = False
     try:
         async with websockets.connect(ws_url()) as ws:
+            connected = True
             end = time.time() + tr.args.listen
             while end - time.time() > 0:
                 try:
@@ -246,6 +277,7 @@ async def once(tr):
     except Exception as e:
         log("החיבור נכשל:", type(e).__name__, e)
     tr.evaluate()
+    tr.report_setup(connected)
     tr.save()
 
 
