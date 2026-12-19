@@ -1,0 +1,29 @@
+name: anova-watch
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install websockets
+      - uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: anova-state-none
+          restore-keys: anova-state-
+      - run: python anova_alert.py --once --state-file state.json --stale 900
+        env:
+          ANOVA_TOKEN: ${{ secrets.ANOVA_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state.json
+          key: anova-state-${{ github.run_id }}
